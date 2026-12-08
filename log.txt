@@ -1,0 +1,33 @@
+Log AST
+
+1. Teknik Sampling menggunakan Proportional Stratified Random Sampling
+
+2. Langkah yang digunakan antara lain
+    i.    Load & Data Cleaning
+    ii.   Preprocessing & Feature Engineering
+        a. Penggabungan kategori 
+        b. Pembentukan skor konstruk
+        c. Feature scaling sebagai persiapan khusus sebelum clustering
+        d. encoding skala ordinal
+    iii.  EDA dan Statistik Deskriptif  
+    iv.   Uji Kualitas Instrumen
+    v.    Evaluasi Teknik Sampling (Proportional Stratified Random Sampling vs Simple Random Sampling)
+    vi.   Analisis Inferensial & Penentuan Faktor Dominan
+        a. Uji korelasi spearman
+        b. cek asumsi OLR: multikolinearitas (VIF) antar prediktor dan Proportional Odds / Parallel Lines test.
+        c. Bangun model OLR (Ordinal Logistic Regression)
+    vii.  Clustering
+        a. Uji rentang klaster 2 sampai 5 menggunakan metrik:
+            1. Silhouette Score
+            2. Davies-Bouldin Index
+            3. Calinski-Harabasz Index
+            4. Cek Ukuran profil Klaster
+        b. Metode yang diuji K-means dan Hierarchical.
+    viii. Kesimpulan
+    
+3. Luaran output yang diharapkan adalah
+    i.   Tabel ringkasan demografi dan perilaku belanja
+    ii.  Tabel uji validitas dan reliabilitas
+    iii. Evaluasi sampling, Tabel Hasil OLR, dan Profil/Evaluasi Clustering.
+    iv.  Visualisasi pendukung
+    v.   Kesimpulan Terukur

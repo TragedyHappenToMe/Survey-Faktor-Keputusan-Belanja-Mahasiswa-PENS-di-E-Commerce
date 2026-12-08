@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard Analisis E-Commerce Mahasiswa PENS · UAS AST</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <?!= include('Styles'); ?>
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-orb ambient-shopee"></div>
+    <div class="ambient-orb ambient-tokped"></div>
+  </div>
+
+  <!-- CENTER-TOP SIDEBAR + ADJACENT DARK/LIGHT TOGGLE -->
+  <header class="top-dock-wrapper">
+    <div class="top-dock-inner">
+      <nav class="center-top-sidebar" aria-label="Navigasi Utama Dashboard">
+        <div class="brand-chip" title="E-Commerce Analytics · UAS AST">
+          <span class="brand-dots" aria-hidden="true">
+            <i class="dot-shopee"></i>
+            <i class="dot-tokped"></i>
+            <i class="dot-tiktok"></i>
+          </span>
+          <span class="brand-text">AST·UAS</span>
+        </div>
+
+        <div class="nav-divider" aria-hidden="true"></div>
+
+        <div class="nav-items" role="tablist">
+          <button type="button" class="nav-btn active" role="tab" aria-selected="true" data-tab="eda">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+              <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+              <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+              <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+            </svg>
+            <span>1 · EDA &amp; Umum</span>
+          </button>
+
+          <button type="button" class="nav-btn" role="tab" aria-selected="false" data-tab="sampling">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 3v18h18"></path>
+              <rect x="7" y="10" width="3" height="7" rx="1"></rect>
+              <rect x="12" y="6" width="3" height="11" rx="1"></rect>
+              <rect x="17" y="12" width="3" height="5" rx="1"></rect>
+            </svg>
+            <span>2 · Sampling</span>
+          </button>
+
+          <button type="button" class="nav-btn" role="tab" aria-selected="false" data-tab="olr">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" y1="3" x2="12" y2="21"></line>
+              <circle cx="8" cy="7" r="2"></circle>
+              <line x1="4" y1="7" x2="12" y2="7"></line>
+              <circle cx="16" cy="12" r="2"></circle>
+              <line x1="11" y1="12" x2="20" y2="12"></line>
+              <circle cx="10" cy="17" r="2"></circle>
+              <line x1="6" y1="17" x2="14" y2="17"></line>
+            </svg>
+            <span>3 · Model OLR</span>
+          </button>
+
+          <button type="button" class="nav-btn" role="tab" aria-selected="false" data-tab="clustering">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="7.5" cy="8.5" r="2.5"></circle>
+              <circle cx="16.5" cy="7.5" r="2.5"></circle>
+              <circle cx="12" cy="16.5" r="2.5"></circle>
+              <circle cx="17.5" cy="15.5" r="1.5"></circle>
+              <circle cx="6.5" cy="15.5" r="1.5"></circle>
+            </svg>
+            <span>4 · Clustering</span>
+          </button>
+        </div>
+      </nav>
+
+      <button
+        type="button"
+        id="themeToggle"
+        class="theme-toggle-btn"
+        aria-label="Ubah tema gelap atau terang"
+        aria-pressed="false"
+        title="Switch Dark / Light Mode"
+      >
+        <span class="theme-icon-wrap" id="themeIcon"></span>
+        <span class="theme-label" id="themeLabel">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <!-- Hero Strip (Ref 1 Welcome Style) -->
+    <section class="hero-strip">
+      <div class="hero-copy">
+        <div class="hero-badges">
+          <span class="pill-badge badge-tiktok">UAS Analisis Statistika Terapan</span>
+          <span class="pill-badge badge-shopee">n = 39 Mahasiswa PENS</span>
+          <span class="pill-badge badge-tokped">Dataset Bersih · 0 Missing · 0 Duplikat</span>
+        </div>
+        <h1 id="heroTitle">Faktor Keputusan Belanja E-Commerce <span class="hero-title-muted">Mahasiswa PENS</span></h1>
+        <p id="heroSubtitle" class="hero-subtitle"></p>
+      </div>
+      <div class="hero-right-pills">
+        <div class="hero-section-pill" id="activeSectionBadge">
+          <span class="section-dot"></span>
+          <span id="activeSectionText">Bagian 1 · EDA, KPI &amp; Gambaran Umum</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         BAGIAN 1: EDA, KPI-CARD & HAL UMUM LAINNYA
+         ========================================================= -->
+    <section id="tab-eda" class="tab-panel active" role="tabpanel">
+      <!-- Row 1: Dark Forest Spotlight Card (Ref 1+3) + Divided KPI Strip (Ref 2) -->
+      <div class="grid-12">
+        <div class="spotlight-card col-span-4" id="edaSpotlightCard"></div>
+        <div class="divided-strip-card col-span-8">
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-tokped">Ringkasan Utama Penelitian</span>
+              <h2>Indikator Kinerja &amp; Temuan Inti</h2>
+            </div>
+            <span class="arrow-chip" title="Ringkasan">↗</span>
+          </div>
+          <div class="divided-grid" id="edaDividedKpi"></div>
+        </div>
+      </div>
+
+      <!-- Row 2: Semi-Circle Gauges Card with Floating Pill Header (Ref 2 Competitive Share) -->
+      <article class="card card-pill-top mt-20">
+        <div class="floating-pill-header" id="gaugeFloatingTitle">Pangsa Platform &amp; Keputusan Checkout</div>
+        <div class="card-head wrap-mobile">
+          <div>
+            <span class="eyebrow eyebrow-shopee">Proporsi Responden (n = 39)</span>
+            <h2 id="gaugeCardHeading">Penggunaan Platform E-Commerce (Multi-Select Maks. 2)</h2>
+          </div>
+          <div class="card-head-actions">
+            <div class="segmented-control" id="gaugeToggle">
+              <button type="button" class="seg-btn active" data-view="platform">Platform (4)</button>
+              <button type="button" class="seg-btn" data-view="y">Level Checkout y (3)</button>
+            </div>
+          </div>
+        </div>
+        <div class="gauge-grid" id="edaGaugeGrid"></div>
+      </article>
+
+      <!-- Row 3: Konteks & Kesimpulan Bento -->
+      <div class="grid-12 mt-20">
+        <article class="card col-span-5">
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-shopee">Konteks Penelitian</span>
+              <h2>Latar Belakang &amp; Tujuan</h2>
+            </div>
+            <div class="segmented-control" id="overviewToggle">
+              <button type="button" class="seg-btn active" data-view="tujuan">Tujuan</button>
+              <button type="button" class="seg-btn" data-view="latar">Latar Belakang</button>
+            </div>
+          </div>
+          <ul id="overviewList" class="clean-list"></ul>
+        </article>
+
+        <article class="card col-span-7">
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-tokped">Ringkasan Akhir Notebook</span>
+              <h2>Kesimpulan Terukur &amp; Keterbatasan</h2>
+            </div>
+            <div class="segmented-control" id="summaryToggle">
+              <button type="button" class="seg-btn active" data-view="kesimpulan">Kesimpulan (5)</button>
+              <button type="button" class="seg-btn" data-view="keterbatasan">Keterbatasan</button>
+            </div>
+          </div>
+          <div id="summaryContent" class="summary-stack"></div>
+        </article>
+      </div>
+
+      <!-- Row 4: Demografi & Perilaku Belanja (7) + Kategori Produk & Target (5) -->
+      <div class="grid-12 mt-20">
+        <article class="card col-span-7">
+          <div class="card-head wrap-mobile">
+            <div>
+              <span class="eyebrow eyebrow-tiktok">Profil Responden</span>
+              <h2>Demografi &amp; Perilaku Belanja</h2>
+            </div>
+            <div class="card-head-actions">
+              <select id="demoSelect" class="sleek-select" aria-label="Pilih variabel demografi">
+                <option value="jurusan">Jurusan (8)</option>
+                <option value="angkatan">Angkatan (3)</option>
+                <option value="gender">Gender (2)</option>
+                <option value="tempat_tinggal">Status Tempat Tinggal (3)</option>
+                <option value="uang_saku">Uang Saku / Bulan (4)</option>
+                <option value="frek_checkout">Frekuensi Checkout (4)</option>
+                <option value="pengeluaran">Pengeluaran / Bulan (4)</option>
+                <option value="waktu_browsing">Waktu Browsing / Hari (4)</option>
+                <option value="metode_bayar_grp">Metode Pembayaran (4)</option>
+              </select>
+            </div>
+          </div>
+          <div class="chart-box chart-md">
+            <canvas id="chartDemo"></canvas>
+          </div>
+          <div class="table-wrap mt-16">
+            <table class="data-table" id="tableDemo"></table>
+          </div>
+        </article>
+
+        <div class="col-span-5 stack-gap">
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <span class="eyebrow eyebrow-shopee">Multi-Select (Maks. 2)</span>
+                <h2>Platform &amp; Kategori Produk</h2>
+              </div>
+              <div class="segmented-control" id="multiSelectToggle">
+                <button type="button" class="seg-btn active" data-view="produk">Kategori Produk</button>
+                <button type="button" class="seg-btn" data-view="platform">Platform</button>
+              </div>
+            </div>
+            <div class="chart-box chart-sm">
+              <canvas id="chartMultiSelect"></canvas>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <span class="eyebrow eyebrow-tokped">Variabel Dependen (y_keputusan)</span>
+                <h2>Distribusi Level Checkout</h2>
+              </div>
+              <span class="mono-pill">n = 39</span>
+            </div>
+            <div class="chart-box chart-xs">
+              <canvas id="chartYKeputusan"></canvas>
+            </div>
+            <div class="mini-note mt-12">
+              Kategori <code>0</code> menggabungkan <strong>Tidak pernah</strong> (5) dan <strong>1–2 kali</strong> (19) untuk menjaga kecukupan sel pada OLR.
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <!-- Row 5: Distribusi Likert (6) & Statistik Deskriptif (6) -->
+      <div class="grid-12 mt-20">
+        <article class="card col-span-6">
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-shopee">Skala Likert 1–5</span>
+              <h2>Distribusi Respons 9 Item</h2>
+            </div>
+            <span class="mono-pill">% Responden</span>
+          </div>
+          <div class="chart-box chart-lg">
+            <canvas id="chartLikertStacked"></canvas>
+          </div>
+        </article>
+
+        <article class="card col-span-6">
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-tokped">Statistik Deskriptif</span>
+              <h2>Skor Persepsi &amp; Ceiling Effect</h2>
+            </div>
+            <div class="segmented-control" id="descToggle">
+              <button type="button" class="seg-btn active" data-view="construct">7 Konstruk</button>
+              <button type="button" class="seg-btn" data-view="likert">9 Item</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="tableDescriptive"></table>
+          </div>
+        </article>
+      </div>
+
+      <!-- Row 6: Skor Konstruk per Level Keputusan (6) + Heatmap Spearman (6) -->
+      <div class="grid-12 mt-20">
+        <article class="card col-span-6">
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-tiktok">Perbandingan Kelompok Target</span>
+              <h2>Skor Konstruk per Level Keputusan</h2>
+            </div>
+            <div class="segmented-control" id="constructYToggle">
+              <button type="button" class="seg-btn active" data-view="median">Median</button>
+              <button type="button" class="seg-btn" data-view="mean">Mean</button>
+            </div>
+          </div>
+          <div class="chart-box chart-md">
+            <canvas id="chartConstructByY"></canvas>
+          </div>
+          <div class="mini-note mt-12">
+            Pada level <code>y = 2</code> (checkout 6–10×), median <strong>c_promo</strong> naik ke <code>5,0</code> sementara <strong>c_fungsional</strong> turun ke <code>3,0</code>.
+          </div>
+        </article>
+
+        <article class="card col-span-6">
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-shopee">Korelasi Non-Parametrik</span>
+              <h2>Heatmap Spearman (Konstruk &amp; y)</h2>
+            </div>
+            <span class="mono-pill" id="heatmapHoverInfo">Arahkan kursor ke sel</span>
+          </div>
+          <div id="spearmanHeatmap" class="heatmap-container"></div>
+        </article>
+      </div>
+
+      <!-- Row 7: Chi-Square (5) + Uji Kualitas Instrumen (7) -->
+      <div class="grid-12 mt-20">
+        <article class="card col-span-5">
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-tiktok">Uji Asosiasi Permutasi (5.000×)</span>
+              <h2>Chi-Square Faktor Demografi</h2>
+            </div>
+          </div>
+          <div id="chiSquareCards" class="stack-gap"></div>
+        </article>
+
+        <article class="card col-span-7">
+          <div class="card-head wrap-mobile">
+            <div>
+              <span class="eyebrow eyebrow-tokped">Uji Kualitas Instrumen</span>
+              <h2>Validitas Item-Total &amp; Reliabilitas</h2>
+            </div>
+            <div class="stat-chips">
+              <span class="mono-pill">r-tabel = 0,316</span>
+              <span class="mono-pill badge-shopee">α = 0,660 [0,424–0,788]</span>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="tableValidity"></table>
+          </div>
+          <div class="sub-strip mt-16" id="reliab2ItemStrip"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         BAGIAN 2: HASIL TEKNIK SAMPLING
+         ========================================================= -->
+    <section id="tab-sampling" class="tab-panel" role="tabpanel" hidden>
+      <div class="grid-12">
+        <div class="spotlight-card col-span-4" id="samplingSpotlightCard"></div>
+        <div class="divided-strip-card col-span-8">
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-tokped">Simulasi Internal (5.000 Replikasi)</span>
+              <h2>Metrik Evaluasi PSRS vs SRS (m = 20)</h2>
+            </div>
+            <span class="arrow-chip">↗</span>
+          </div>
+          <div class="divided-grid" id="samplingDividedKpi"></div>
+        </div>
+      </div>
+
+      <div class="grid-12 mt-20">
+        <article class="card card-pill-top col-span-6">
+          <div class="floating-pill-header">Desain Stratifikasi (6 Strata)</div>
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-tokped">Alokasi Proporsional</span>
+              <h2>Populasi (N_h) &amp; Sampel (n_h, m = 20)</h2>
+            </div>
+            <span class="mono-pill">Σ N_h = 39 · Σ n_h = 20</span>
+          </div>
+          <div class="chart-box chart-sm">
+            <canvas id="chartStrataAlloc"></canvas>
+          </div>
+          <div class="table-wrap mt-16">
+            <table class="data-table" id="tableStrata"></table>
+          </div>
+        </article>
+
+        <article class="card card-pill-top col-span-6">
+          <div class="floating-pill-header">Keterwakilan Komposisi Jurusan</div>
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-shopee">Distribusi TVD (5.000×)</span>
+              <h2>SRS vs Stratified Sampling</h2>
+            </div>
+            <span class="mono-pill">Mean: 0,139 vs 0,063</span>
+          </div>
+          <div class="chart-box chart-md">
+            <canvas id="chartTvdHist"></canvas>
+          </div>
+          <div class="mini-note mt-12">
+            Total Variation Distance (TVD) pada PSRS selalu tepat <code>0,063</code> di seluruh 5.000 replikasi karena alokasi proporsional deterministik, sedangkan SRS bervariasi hingga <code>0,364</code>.
+          </div>
+        </article>
+      </div>
+
+      <div class="grid-12 mt-20">
+        <article class="card col-span-7">
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-tiktok">Evaluasi Presisi &amp; Bias Estimator (m = 20)</span>
+              <h2>Perbandingan Variansi: SRS vs PSRS Berbobot &amp; Tak Berbobot</h2>
+            </div>
+          </div>
+          <div class="chart-box chart-md">
+            <canvas id="chartSamplingVar"></canvas>
+          </div>
+        </article>
+
+        <article class="card col-span-5">
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-tokped">Sensitivitas Ukuran Sampel</span>
+              <h2>DEFF &amp; TVD pada m = 15, 20, 25, 30</h2>
+            </div>
+          </div>
+          <div class="chart-box chart-sm">
+            <canvas id="chartSamplingSens"></canvas>
+          </div>
+          <div class="table-wrap mt-16">
+            <table class="data-table" id="tableSamplingSens"></table>
+          </div>
+        </article>
+      </div>
+
+      <article class="card mt-20">
+        <div class="card-head">
+          <div>
+            <span class="eyebrow eyebrow-shopee">Tabel Lengkap Simulasi Sampling (m = 20, R = 5.000)</span>
+            <h2>Variansi, Bias Estimator, Design Effect (DEFF) &amp; Reduksi Variansi</h2>
+          </div>
+          <span class="mono-pill">DEFF &lt; 1 = PSRS lebih presisi</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="tableSamplingFull"></table>
+        </div>
+      </article>
+    </section>
+
+    <!-- =========================================================
+         BAGIAN 3: MODEL OLR (ORDINAL LOGISTIC REGRESSION)
+         ========================================================= -->
+    <section id="tab-olr" class="tab-panel" role="tabpanel" hidden>
+      <div class="grid-12">
+        <div class="spotlight-card col-span-4" id="olrSpotlightCard"></div>
+        <div class="divided-strip-card col-span-8">
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-shopee">Ordinal Logistic Regression (n = 39)</span>
+              <h2>Goodness-of-Fit &amp; Uji Asumsi Model</h2>
+            </div>
+            <span class="arrow-chip">↗</span>
+          </div>
+          <div class="divided-grid" id="olrDividedKpi"></div>
+        </div>
+      </div>
+
+      <div class="grid-12 mt-20">
+        <article class="card card-pill-top col-span-6">
+          <div class="floating-pill-header">Forest Plot Odds Ratio (95% CI)</div>
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-shopee">Efek per +1 SD (Skala Log)</span>
+              <h2>Faktor Penentu Keputusan Belanja</h2>
+            </div>
+            <span class="mono-pill" id="forestHoverInfo">OR = 1 garis netral</span>
+          </div>
+          <div id="olrForestPlot" class="forest-container"></div>
+          <div class="mini-note mt-12">
+            Titik <strong style="color: var(--accent-shopee);">Oranye Kontras</strong> menandakan signifikan pada α = 0,05 (<code>c_fungsional</code>: OR = 0,324, p = 0,017). <code>c_promo</code> berarah positif marginal (OR = 2,464, p = 0,088).
+          </div>
+        </article>
+
+        <article class="card card-pill-top col-span-6">
+          <div class="floating-pill-header">Estimasi Parameter OLR Utama</div>
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-tokped">OrderedModel (Logit)</span>
+              <h2>Tabel Koefisien, SE, z, p-value &amp; OR</h2>
+            </div>
+            <span class="mono-pill">Converged: True</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="tableOlrCoef"></table>
+          </div>
+          <div class="olr-fit-bar mt-16" id="olrFitStrip"></div>
+        </article>
+      </div>
+
+      <div class="grid-12 mt-20">
+        <article class="card col-span-5">
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-tiktok">Korelasi Awal (Koreksi Holm)</span>
+              <h2>Spearman Konstruk &amp; Kontrol Ordinal</h2>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="tableOlrSpearman"></table>
+          </div>
+          <h3 class="sub-title mt-16">Variabel Perilaku / Kontrol Ordinal</h3>
+          <div class="table-wrap mt-8">
+            <table class="data-table" id="tableOlrControls"></table>
+          </div>
+        </article>
+
+        <article class="card col-span-7">
+          <div class="card-head wrap-mobile">
+            <div>
+              <span class="eyebrow eyebrow-tokped">Cek Asumsi OLR</span>
+              <h2>Multikolinearitas (VIF) &amp; Parallel Lines (Brant 1990)</h2>
+            </div>
+            <div class="segmented-control" id="olrAssumptionToggle">
+              <button type="button" class="seg-btn active" data-view="brant">Brant Parallel Lines</button>
+              <button type="button" class="seg-btn" data-view="vif">Multikolinearitas (VIF)</button>
+            </div>
+          </div>
+          <div id="olrBrantPanel">
+            <div class="callout-warn mb-12" id="brantFullNote"></div>
+            <div class="table-wrap">
+              <table class="data-table" id="tableBrant"></table>
+            </div>
+          </div>
+          <div id="olrVifPanel" hidden>
+            <div class="chart-box chart-sm">
+              <canvas id="chartVif"></canvas>
+            </div>
+            <div class="table-wrap mt-12">
+              <table class="data-table" id="tableVif"></table>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <article class="card mt-20">
+        <div class="card-head">
+          <div>
+            <span class="eyebrow eyebrow-shopee">Uji Ketahanan Model</span>
+            <h2>Analisis Sensitivitas: Kontrol Gender &amp; Target 4-Kategori Asli</h2>
+          </div>
+        </div>
+        <div class="grid-3 mb-16" id="olrSensCards"></div>
+        <div class="table-wrap">
+          <table class="data-table" id="tableOlrSensitivity"></table>
+        </div>
+      </article>
+    </section>
+
+    <!-- =========================================================
+         BAGIAN 4: HASIL CLUSTERING
+         ========================================================= -->
+    <section id="tab-clustering" class="tab-panel" role="tabpanel" hidden>
+      <div class="grid-12">
+        <div class="spotlight-card col-span-4" id="clusterSpotlightCard"></div>
+        <div class="divided-strip-card col-span-8">
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-tokped">Segmentasi Responden (7 Konstruk Standar)</span>
+              <h2>Metrik Validitas, Null Baseline &amp; Stabilitas Klaster</h2>
+            </div>
+            <span class="arrow-chip">↗</span>
+          </div>
+          <div class="divided-grid" id="clusterDividedKpi"></div>
+        </div>
+      </div>
+
+      <article class="card card-pill-top mt-20">
+        <div class="floating-pill-header">Evaluasi K-Means vs Hierarchical (k = 2..5)</div>
+        <div class="card-head wrap-mobile">
+          <div>
+            <span class="eyebrow eyebrow-tiktok">Perbandingan Rentang Klaster</span>
+            <h2>Silhouette, Davies-Bouldin Index &amp; Calinski-Harabasz</h2>
+          </div>
+          <span class="mono-pill">Terpilih: K-Means k = 2</span>
+        </div>
+        <div class="grid-3 mt-12">
+          <div class="sub-chart-card">
+            <div class="sub-chart-title">Silhouette Score <span>(↑ lebih baik)</span></div>
+            <div class="chart-box chart-xs"><canvas id="chartClustSil"></canvas></div>
+          </div>
+          <div class="sub-chart-card">
+            <div class="sub-chart-title">Davies-Bouldin Index <span>(↓ lebih baik)</span></div>
+            <div class="chart-box chart-xs"><canvas id="chartClustDbi"></canvas></div>
+          </div>
+          <div class="sub-chart-card">
+            <div class="sub-chart-title">Calinski-Harabasz <span>(↑ lebih baik)</span></div>
+            <div class="chart-box chart-xs"><canvas id="chartClustCh"></canvas></div>
+          </div>
+        </div>
+        <div class="table-wrap mt-16">
+          <table class="data-table" id="tableClusterEval"></table>
+        </div>
+      </article>
+
+      <div class="grid-12 mt-20">
+        <article class="card col-span-7">
+          <div class="card-head wrap-mobile">
+            <div>
+              <span class="eyebrow eyebrow-shopee">Proyeksi 2 Dimensi (39 Responden)</span>
+              <h2>Visualisasi Klaster pada PCA (PC1 33,9% · PC2 17,0%)</h2>
+            </div>
+            <div class="segmented-control" id="pcaFilterToggle">
+              <button type="button" class="seg-btn active" data-cluster="all">Semua (39)</button>
+              <button type="button" class="seg-btn" data-cluster="1">Klaster 1 (14)</button>
+              <button type="button" class="seg-btn" data-cluster="2">Klaster 2 (25)</button>
+            </div>
+          </div>
+          <div class="chart-box chart-lg">
+            <canvas id="chartPcaScatter"></canvas>
+          </div>
+          <div class="mini-note mt-12" id="pcaLoadingsNote"></div>
+        </article>
+
+        <article class="card col-span-5">
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-tokped">Karakteristik 7 Konstruk</span>
+              <h2>Profil Klaster 1 vs Klaster 2</h2>
+            </div>
+            <div class="segmented-control" id="clusterProfileToggle">
+              <button type="button" class="seg-btn active" data-view="mean">Mean</button>
+              <button type="button" class="seg-btn" data-view="median">Median</button>
+            </div>
+          </div>
+          <div class="chart-box chart-md">
+            <canvas id="chartClusterRadar"></canvas>
+          </div>
+          <div class="table-wrap mt-12">
+            <table class="data-table" id="tableClusterProfile"></table>
+          </div>
+        </article>
+      </div>
+
+      <div class="grid-12 mt-20">
+        <article class="card col-span-6">
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-shopee">Uji Batas Acak (500 Permutasi Kolom)</span>
+              <h2>Silhouette Observasi vs Null Baseline (p95)</h2>
+            </div>
+          </div>
+          <div class="chart-box chart-sm">
+            <canvas id="chartNullSil"></canvas>
+          </div>
+          <div class="table-wrap mt-12">
+            <table class="data-table" id="tableNullSil"></table>
+          </div>
+        </article>
+
+        <article class="card col-span-6">
+          <div class="card-head">
+            <div>
+              <span class="eyebrow eyebrow-tokped">Bootstrap Stability (200×) &amp; Crosstab</span>
+              <h2>Stabilitas ARI &amp; Sebaran Keputusan/Gender</h2>
+            </div>
+          </div>
+          <div class="chart-box chart-sm">
+            <canvas id="chartBootAri"></canvas>
+          </div>
+          <div class="grid-2 mt-16" id="clusterCrosstabWrap"></div>
+        </article>
+      </div>
+    </section>
+
+    <footer class="app-footer">
+      <span>Sumber Data: <code>main.ipynb</code> &amp; <code>dataset mahasiswa pens belanja di ecommerce.xlsx</code> (n = 39)</span>
+      <span>Palette: #FFFADC · #B6F500 · #A4DD00 · #98CD00 + Orange Contrast · Bento Layout</span>
+    </footer>
+  </main>
+
+  <script>
+    window.__DASHBOARD_DATA__ = <?!= getDashboardDataJson() ?>;
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <?!= include('Script'); ?>
+</body>
+</html>

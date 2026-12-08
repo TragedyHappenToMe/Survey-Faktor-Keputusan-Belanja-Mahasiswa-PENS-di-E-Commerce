@@ -1,0 +1,1685 @@
+<script>
+(function () {
+  'use strict';
+
+  var DATA = window.__DASHBOARD_DATA__ || null;
+  var charts = {};
+  var renderedTabs = {};
+  var currentTab = 'eda';
+
+  var state = {
+    gaugeView: 'platform',
+    overviewView: 'tujuan',
+    summaryView: 'kesimpulan',
+    demoVar: 'jurusan',
+    multiView: 'produk',
+    descView: 'construct',
+    constructYView: 'median',
+    olrAssumptionView: 'brant',
+    pcaClusterFilter: 'all',
+    clusterProfileView: 'mean'
+  };
+
+  var SECTION_LABELS = {
+    eda: 'Bagian 1 · EDA, KPI & Gambaran Umum',
+    sampling: 'Bagian 2 · Hasil Teknik Sampling (PSRS vs SRS)',
+    olr: 'Bagian 3 · Model OLR (Ordinal Logistic Regression)',
+    clustering: 'Bagian 4 · Hasil Clustering (K-Means vs Hierarchical)'
+  };
+
+  /* =========================================================
+     THEME & PALETTE HELPERS (#FFFADC · #B6F500 · #A4DD00 · #98CD00 + Orange)
+     ========================================================= */
+  function getTheme() {
+    return document.documentElement.getAttribute('data-theme') || 'light';
+  }
+
+  function getPalette() {
+    var dark = getTheme() === 'dark';
+    return {
+      dark: dark,
+      shopee: dark ? '#FF6347' : '#EE4D2D',
+      shopeeSoft: dark ? 'rgba(255, 99, 71, 0.22)' : 'rgba(238, 77, 45, 0.16)',
+      tokped: dark ? '#B6F500' : '#98CD00',
+      limeBright: '#B6F500',
+      limeMid: '#A4DD00',
+      limeDeep: '#98CD00',
+      limeSoft: dark ? 'rgba(182, 245, 0, 0.22)' : 'rgba(164, 221, 0, 0.34)',
+      cream: '#FFFADC',
+      forest: '#111D0E',
+      tiktok: dark ? '#FFFADC' : '#111D0E',
+      tiktokSoft: dark ? 'rgba(255, 250, 220, 0.18)' : 'rgba(17, 29, 14, 0.12)',
+      slate: dark ? '#9CA3AF' : '#6C7468',
+      muted: dark ? '#71776A' : '#9AA196',
+      text: dark ? '#FFFADC' : '#0F140D',
+      textSub: dark ? '#C6C8B8' : '#434B3F',
+      surface: dark ? '#121510' : '#FFFFFF',
+      elevated: dark ? '#1A1E17' : '#FFFADC',
+      grid: dark ? 'rgba(255, 250, 220, 0.08)' : 'rgba(15, 20, 13, 0.07)',
+      gaugeTrack: dark ? '#242A20' : '#E8EAD9'
+    };
+  }
+
+  function updateThemeButton(theme) {
+    var iconWrap = document.getElementById('themeIcon');
+    var label = document.getElementById('themeLabel');
+    var btn = document.getElementById('themeToggle');
+    if (!iconWrap || !label || !btn) return;
+
+    if (theme === 'dark') {
+      iconWrap.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<circle cx="12" cy="12" r="4"></circle>' +
+        '<path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>' +
+        '</svg>';
+      label.textContent = 'Light';
+      btn.setAttribute('aria-pressed', 'true');
+    } else {
+      iconWrap.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>' +
+        '</svg>';
+      label.textContent = 'Dark';
+      btn.setAttribute('aria-pressed', 'false');
+    }
+  }
+
+  function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    updateThemeButton(theme);
+    try {
+      localStorage.setItem('uas_ast_theme', theme);
+    } catch (e) {}
+
+    if (typeof Chart !== 'undefined') {
+      var p = getPalette();
+      Chart.defaults.color = p.textSub;
+      Chart.defaults.font.family = "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif";
+      Chart.defaults.font.size = 13;
+    }
+
+    renderedTabs = {};
+    renderTab(currentTab, true);
+  }
+
+  function initTheme() {
+    var saved = 'light';
+    try {
+      saved = localStorage.getItem('uas_ast_theme') || 'light';
+    } catch (e) {}
+    document.documentElement.setAttribute('data-theme', saved);
+    updateThemeButton(saved);
+
+    var toggle = document.getElementById('themeToggle');
+    if (toggle) {
+      toggle.addEventListener('click', function () {
+        var next = getTheme() === 'dark' ? 'light' : 'dark';
+        applyTheme(next);
+      });
+    }
+  }
+
+  /* =========================================================
+     UTILITIES & BENTO COMPONENT RENDERERS
+     ========================================================= */
+  function fmt(num, digits) {
+    if (num === null || num === undefined || isNaN(num)) return '-';
+    return Number(num).toFixed(digits === undefined ? 3 : digits).replace('.', ',');
+  }
+
+  function esc(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function upsertChart(id, config) {
+    if (typeof Chart === 'undefined') return null;
+    var canvas = document.getElementById(id);
+    if (!canvas) return null;
+    if (charts[id]) {
+      charts[id].destroy();
+    }
+    charts[id] = new Chart(canvas.getContext('2d'), config);
+    return charts[id];
+  }
+
+  function renderSpotlightCard(containerId, cfg) {
+    var el = document.getElementById(containerId);
+    if (!el) return;
+    var chipsHtml = (cfg.chips || []).map(function (c) {
+      return '<span class="spotlight-chip">' + esc(c) + '</span>';
+    }).join('');
+    var badgeHtml = cfg.orangeBadge
+      ? '<span class="spotlight-badge-orange">' + esc(cfg.orangeBadge) + '</span>'
+      : '';
+
+    el.innerHTML =
+      '<div>' +
+      '  <div class="spotlight-top">' +
+      '    <span class="spotlight-tag">' + esc(cfg.tag) + '</span>' +
+           badgeHtml +
+      '  </div>' +
+      '  <div class="spotlight-value">' + esc(cfg.value) + '</div>' +
+      '  <div class="spotlight-unit">' + esc(cfg.unit) + '</div>' +
+      '  <div class="spotlight-desc">' + esc(cfg.desc) + '</div>' +
+      '</div>' +
+      '<div class="spotlight-footer">' +
+      '  <div class="spotlight-pill-row">' + chipsHtml + '</div>' +
+      '</div>';
+  }
+
+  function renderDividedStrip(containerId, items) {
+    var el = document.getElementById(containerId);
+    if (!el) return;
+    el.innerHTML = items.map(function (it) {
+      return (
+        '<div class="divided-item">' +
+        '  <div class="divided-label">' + esc(it.label) + '</div>' +
+        '  <div class="divided-val' + (it.orange ? ' is-orange' : '') + '">' + esc(it.value) + '</div>' +
+        '  <div class="divided-sub">' + esc(it.sub) + '</div>' +
+        '  <div class="divided-note">' + esc(it.note) + '</div>' +
+        '</div>'
+      );
+    }).join('');
+  }
+
+  function renderGaugeSvg(pct, color, trackColor, textColor) {
+    var r = 60;
+    var cx = 80;
+    var cy = 76;
+    var arcLen = Math.PI * r;
+    var clamped = Math.max(0, Math.min(100, pct));
+    var offset = arcLen * (1 - clamped / 100);
+    return (
+      '<svg class="gauge-svg" viewBox="0 0 160 92" xmlns="http://www.w3.org/2000/svg">' +
+      '  <path d="M ' + (cx - r) + ' ' + cy + ' A ' + r + ' ' + r + ' 0 0 1 ' + (cx + r) + ' ' + cy + '" ' +
+      '        fill="none" stroke="' + trackColor + '" stroke-width="16" stroke-linecap="round"/>' +
+      '  <path d="M ' + (cx - r) + ' ' + cy + ' A ' + r + ' ' + r + ' 0 0 1 ' + (cx + r) + ' ' + cy + '" ' +
+      '        fill="none" stroke="' + color + '" stroke-width="16" stroke-linecap="round" ' +
+      '        stroke-dasharray="' + arcLen.toFixed(2) + '" stroke-dashoffset="' + offset.toFixed(2) + '"/>' +
+      '  <text x="' + cx + '" y="' + (cy - 10) + '" text-anchor="middle" fill="' + textColor + '" ' +
+      '        font-family="JetBrains Mono, monospace" font-size="22" font-weight="800">' + fmt(pct, 1) + '%</text>' +
+      '</svg>'
+    );
+  }
+
+  function bindSegmented(containerId, callback) {
+    var wrap = document.getElementById(containerId);
+    if (!wrap) return;
+    var btns = wrap.querySelectorAll('.seg-btn');
+    btns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        btns.forEach(function (b) { b.classList.remove('active'); });
+        btn.classList.add('active');
+        callback(btn);
+      });
+    });
+  }
+
+  /* =========================================================
+     TAB NAVIGATION (CENTER-TOP SIDEBAR)
+     ========================================================= */
+  function switchTab(tabName) {
+    currentTab = tabName;
+    document.querySelectorAll('.nav-btn').forEach(function (btn) {
+      var isActive = btn.getAttribute('data-tab') === tabName;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    });
+
+    document.querySelectorAll('.tab-panel').forEach(function (panel) {
+      var match = panel.id === 'tab-' + tabName;
+      panel.hidden = !match;
+      panel.classList.toggle('active', match);
+    });
+
+    var badgeText = document.getElementById('activeSectionText');
+    if (badgeText) badgeText.textContent = SECTION_LABELS[tabName] || '';
+
+    if (!renderedTabs[tabName]) {
+      renderTab(tabName, false);
+    } else {
+      Object.keys(charts).forEach(function (k) {
+        if (charts[k]) charts[k].resize();
+      });
+    }
+  }
+
+  function renderTab(tabName, force) {
+    if (!DATA) return;
+    if (renderedTabs[tabName] && !force) return;
+    renderedTabs[tabName] = true;
+
+    if (tabName === 'eda') renderBagian1();
+    if (tabName === 'sampling') renderBagian2();
+    if (tabName === 'olr') renderBagian3();
+    if (tabName === 'clustering') renderBagian4();
+  }
+
+  /* =========================================================
+     BAGIAN 1: EDA, KPI-CARD & HAL UMUM LAINNYA
+     ========================================================= */
+  function renderBagian1() {
+    renderSpotlightCard('edaSpotlightCard', {
+      tag: 'Dataset Bersih · PENS',
+      orangeBadge: '94,9% Shopee',
+      value: '39',
+      unit: 'Mahasiswa Aktif · 8 Jurusan',
+      desc: 'Seluruh 9 item Likert valid pada skala 1–5 tanpa missing value maupun duplikat.',
+      chips: ['Angkatan 2024–2026', '21 Perempuan · 18 Laki-laki', 'Shape: 39×20']
+    });
+
+    renderDividedStrip('edaDividedKpi', [
+      {
+        label: 'Konstruk Tertinggi',
+        value: '4,49',
+        sub: 'c_kepercayaan (1–5)',
+        note: '84,6% skor ≥ 4 · Risiko 4,21',
+        orange: false
+      },
+      {
+        label: 'Kualitas Instrumen',
+        value: '0,660',
+        sub: "Cronbach's α (9 item)",
+        note: '6/9 item valid (r ≥ 0,316)',
+        orange: false
+      },
+      {
+        label: 'Prediktor OLR Utama',
+        value: '0,324',
+        sub: 'OR c_fungsional (p=0,017)',
+        note: 'McFadden R² = 0,182 · LR p=0,073',
+        orange: true
+      },
+      {
+        label: 'Segmen Optimal',
+        value: 'k = 2',
+        sub: 'K-Means (25 vs 14)',
+        note: 'Silhouette 0,228 · ARI 0,577',
+        orange: false
+      }
+    ]);
+
+    renderEdaGauges();
+    renderOverviewList();
+    renderSummaryContent();
+    renderDemoView();
+    renderMultiSelectChart();
+    renderYKeputusanChart();
+    renderLikertStackedChart();
+    renderDescriptiveTable();
+    renderConstructByYChart();
+    renderSpearmanHeatmap();
+    renderChiSquareCards();
+    renderValidityTable();
+  }
+
+  function renderEdaGauges() {
+    var grid = document.getElementById('edaGaugeGrid');
+    var heading = document.getElementById('gaugeCardHeading');
+    if (!grid) return;
+
+    var p = getPalette();
+    var isPlat = state.gaugeView === 'platform';
+
+    if (heading) {
+      heading.textContent = isPlat
+        ? 'Penggunaan Platform E-Commerce (Multi-Select Maks. 2)'
+        : 'Distribusi Level Keputusan Checkout per Bulan (y_keputusan)';
+    }
+
+    grid.classList.toggle('cols-3', !isPlat);
+
+    var items;
+    if (isPlat) {
+      var platColors = [p.shopee, p.tiktok, p.limeDeep, p.slate];
+      items = DATA.eda.multiSelect.platform.map(function (row, idx) {
+        return {
+          title: row.name,
+          pct: row.pct,
+          sub: row.n + ' / 39 responden',
+          color: platColors[idx] || p.slate
+        };
+      });
+    } else {
+      var yColors = [p.tiktok, p.limeDeep, p.shopee];
+      items = DATA.eda.yKeputusan.map(function (row, idx) {
+        return {
+          title: row.label,
+          pct: row.pct,
+          sub: row.n + ' responden · ' + row.detail,
+          color: yColors[idx] || p.slate
+        };
+      });
+    }
+
+    grid.innerHTML = items.map(function (it) {
+      return (
+        '<div class="gauge-item">' +
+        renderGaugeSvg(it.pct, it.color, p.gaugeTrack, p.text) +
+        '<div class="gauge-title">' + esc(it.title) + '</div>' +
+        '<div class="gauge-sub">' + esc(it.sub) + '</div>' +
+        '</div>'
+      );
+    }).join('');
+  }
+
+  function renderOverviewList() {
+    var listEl = document.getElementById('overviewList');
+    if (!listEl) return;
+    var items = state.overviewView === 'tujuan' ? DATA.meta.tujuan : DATA.meta.latarBelakang;
+    listEl.innerHTML = items.map(function (t) {
+      return '<li>' + esc(t) + '</li>';
+    }).join('');
+  }
+
+  function renderSummaryContent() {
+    var el = document.getElementById('summaryContent');
+    if (!el) return;
+    if (state.summaryView === 'kesimpulan') {
+      el.innerHTML = DATA.meta.kesimpulan.map(function (item) {
+        return (
+          '<div class="summary-item">' +
+          '<div class="summary-item-title">' + esc(item.judul) + '</div>' +
+          '<div class="summary-item-body">' + esc(item.isi) + '</div>' +
+          '</div>'
+        );
+      }).join('');
+    } else {
+      el.innerHTML = DATA.meta.keterbatasan.map(function (txt, idx) {
+        return (
+          '<div class="summary-item">' +
+          '<div class="summary-item-title">Keterbatasan #' + (idx + 1) + '</div>' +
+          '<div class="summary-item-body">' + esc(txt) + '</div>' +
+          '</div>'
+        );
+      }).join('');
+    }
+  }
+
+  function renderDemoView() {
+    var d = DATA.eda.demographics[state.demoVar];
+    if (!d) return;
+    var p = getPalette();
+
+    var colors = d.categories.map(function (_, i) {
+      if (i === 0) return p.tokped;
+      if (i === 1) return p.tiktok;
+      if (i === 2) return p.shopee;
+      return p.limeSoft;
+    });
+
+    upsertChart('chartDemo', {
+      type: 'bar',
+      data: {
+        labels: d.categories,
+        datasets: [{
+          label: 'Responden (n)',
+          data: d.counts,
+          backgroundColor: colors,
+          borderRadius: 999,
+          borderSkipped: false,
+          maxBarThickness: 28
+        }]
+      },
+      options: {
+        indexAxis: 'y',
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: function (ctx) {
+                var idx = ctx.dataIndex;
+                return ' ' + d.counts[idx] + ' responden (' + fmt(d.pct[idx], 1) + '%)';
+              }
+            }
+          }
+        },
+        scales: {
+          x: { beginAtZero: true, grid: { color: p.grid }, ticks: { precision: 0 } },
+          y: { grid: { display: false }, ticks: { color: p.text, font: { size: 12.5, weight: '600' } } }
+        }
+      }
+    });
+
+    var table = document.getElementById('tableDemo');
+    if (table) {
+      table.innerHTML =
+        '<thead><tr><th>Kategori (' + esc(d.label) + ')</th><th class="num">n</th><th class="num">%</th></tr></thead>' +
+        '<tbody>' +
+        d.categories.map(function (cat, i) {
+          var dotColor = colors[i];
+          return (
+            '<tr>' +
+            '<td><span class="row-dot" style="background:' + dotColor + ';"></span>' + esc(cat) + '</td>' +
+            '<td class="num">' + d.counts[i] + '</td>' +
+            '<td class="num"><strong>' + fmt(d.pct[i], 1) + '%</strong></td>' +
+            '</tr>'
+          );
+        }).join('') +
+        '</tbody>';
+    }
+  }
+
+  function renderMultiSelectChart() {
+    var list = DATA.eda.multiSelect[state.multiView] || [];
+    var p = getPalette();
+    var barColors = list.map(function (item, idx) {
+      if (state.multiView === 'platform') {
+        if (item.name.indexOf('Shopee') !== -1) return p.shopee;
+        if (item.name.indexOf('TikTok') !== -1) return p.tiktok;
+        if (item.name.indexOf('Tokopedia') !== -1) return p.tokped;
+        return p.slate;
+      }
+      if (idx === 0) return p.tokped;
+      if (idx === 1) return p.tiktok;
+      if (idx === 2) return p.shopee;
+      return p.limeSoft;
+    });
+
+    upsertChart('chartMultiSelect', {
+      type: 'bar',
+      data: {
+        labels: list.map(function (x) { return x.name; }),
+        datasets: [{
+          label: '% Responden',
+          data: list.map(function (x) { return x.pct; }),
+          backgroundColor: barColors,
+          borderRadius: 999,
+          borderSkipped: false,
+          maxBarThickness: 26
+        }]
+      },
+      options: {
+        indexAxis: 'y',
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: function (ctx) {
+                var row = list[ctx.dataIndex];
+                return ' ' + row.n + ' responden (' + fmt(row.pct, 1) + '%)';
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            beginAtZero: true,
+            max: 100,
+            grid: { color: p.grid },
+            ticks: { callback: function (v) { return v + '%'; } }
+          },
+          y: { grid: { display: false }, ticks: { color: p.text, font: { size: 12, weight: '600' } } }
+        }
+      }
+    });
+  }
+
+  function renderYKeputusanChart() {
+    var rows = DATA.eda.yKeputusan;
+    var p = getPalette();
+    upsertChart('chartYKeputusan', {
+      type: 'bar',
+      data: {
+        labels: rows.map(function (r) { return r.label; }),
+        datasets: [{
+          label: 'Jumlah Responden',
+          data: rows.map(function (r) { return r.n; }),
+          backgroundColor: [p.tiktok, p.tokped, p.shopee],
+          borderRadius: 14,
+          borderSkipped: false,
+          maxBarThickness: 54
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              afterLabel: function (ctx) {
+                var r = rows[ctx.dataIndex];
+                return r.detail + ' (' + fmt(r.pct, 1) + '%)';
+              }
+            }
+          }
+        },
+        scales: {
+          x: { grid: { display: false }, ticks: { color: p.text, font: { weight: '600', size: 12 } } },
+          y: { beginAtZero: true, max: 28, grid: { color: p.grid }, ticks: { precision: 0 } }
+        }
+      }
+    });
+  }
+
+  function renderLikertStackedChart() {
+    var items = DATA.eda.likertItems;
+    var p = getPalette();
+    var scoreColors = [
+      p.shopee,
+      p.dark ? '#FB923C' : '#F97316',
+      p.dark ? '#4B5243' : '#DEDCC7',
+      p.limeBright,
+      p.limeDeep
+    ];
+    var scoreLabels = ['Skor 1 (STS)', 'Skor 2 (TS)', 'Skor 3 (N)', 'Skor 4 (S)', 'Skor 5 (SS)'];
+
+    var datasets = [0, 1, 2, 3, 4].map(function (sIdx) {
+      return {
+        label: scoreLabels[sIdx],
+        data: items.map(function (it) { return it.pct[sIdx]; }),
+        backgroundColor: scoreColors[sIdx],
+        borderRadius: 4
+      };
+    });
+
+    upsertChart('chartLikertStacked', {
+      type: 'bar',
+      data: {
+        labels: items.map(function (it) { return it.item; }),
+        datasets: datasets
+      },
+      options: {
+        indexAxis: 'y',
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'bottom', labels: { boxWidth: 13, font: { size: 12 } } },
+          tooltip: {
+            callbacks: {
+              label: function (ctx) {
+                var it = items[ctx.dataIndex];
+                var cnt = it.counts[ctx.datasetIndex];
+                return ' ' + ctx.dataset.label + ': ' + fmt(ctx.raw, 1) + '% (' + cnt + ' org)';
+              }
+            }
+          }
+        },
+        scales: {
+          x: { stacked: true, max: 100, grid: { color: p.grid }, ticks: { callback: function (v) { return v + '%'; } } },
+          y: { stacked: true, grid: { display: false }, ticks: { color: p.text, font: { size: 12, family: 'JetBrains Mono, monospace' } } }
+        }
+      }
+    });
+  }
+
+  function renderDescriptiveTable() {
+    var table = document.getElementById('tableDescriptive');
+    if (!table) return;
+    var isConstruct = state.descView === 'construct';
+    var rows = isConstruct ? DATA.eda.constructStats : DATA.eda.likertItems;
+
+    table.innerHTML =
+      '<thead><tr>' +
+      '<th>' + (isConstruct ? 'Konstruk' : 'Item') + '</th>' +
+      '<th class="num">Mean</th>' +
+      '<th class="num">Med</th>' +
+      '<th class="num">SD</th>' +
+      '<th class="num">Min–Max</th>' +
+      '<th class="num">Skew</th>' +
+      '<th class="num">% ≥ 4</th>' +
+      '</tr></thead>' +
+      '<tbody>' +
+      rows.map(function (r) {
+        var name = isConstruct ? r.konstruk : r.item;
+        return (
+          '<tr>' +
+          '<td><code>' + esc(name) + '</code></td>' +
+          '<td class="num"><strong>' + fmt(r.mean, 2) + '</strong></td>' +
+          '<td class="num">' + fmt(r.median, 1) + '</td>' +
+          '<td class="num">' + fmt(r.std, 2) + '</td>' +
+          '<td class="num">' + fmt(r.min, 0) + '–' + fmt(r.max, 0) + '</td>' +
+          '<td class="num">' + fmt(r.skew, 2) + '</td>' +
+          '<td class="num"><span class="status-pill ' + (r.pct_ge4 >= 75 ? 'status-valid' : 'status-neutral') + '">' + fmt(r.pct_ge4, 1) + '%</span></td>' +
+          '</tr>'
+        );
+      }).join('') +
+      '</tbody>';
+  }
+
+  function renderConstructByYChart() {
+    var cby = DATA.eda.constructByY;
+    var p = getPalette();
+    var src = state.constructYView === 'median' ? cby.medianByY : cby.meanByY;
+
+    upsertChart('chartConstructByY', {
+      type: 'bar',
+      data: {
+        labels: cby.constructs,
+        datasets: [
+          { label: 'y=0 (≤2x)', data: src.y0, backgroundColor: p.tiktok, borderRadius: 8 },
+          { label: 'y=1 (3–5x)', data: src.y1, backgroundColor: p.tokped, borderRadius: 8 },
+          { label: 'y=2 (6–10x)', data: src.y2, backgroundColor: p.shopee, borderRadius: 8 }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'bottom', labels: { boxWidth: 12 } }
+        },
+        scales: {
+          x: { grid: { display: false }, ticks: { color: p.text, font: { size: 11.5 } } },
+          y: { beginAtZero: true, max: 5.3, grid: { color: p.grid }, title: { display: true, text: 'Skor (1–5)' } }
+        }
+      }
+    });
+  }
+
+  function renderSpearmanHeatmap() {
+    var container = document.getElementById('spearmanHeatmap');
+    var info = document.getElementById('heatmapHoverInfo');
+    if (!container) return;
+
+    var hm = DATA.eda.spearmanMatrix;
+    var p = getPalette();
+    var labels = hm.shortLabels;
+    var fullLabels = hm.labels;
+    var vals = hm.values;
+
+    function cellStyle(v) {
+      var absV = Math.min(Math.abs(v), 1);
+      if (v >= 0) {
+        var alpha = (0.14 + absV * 0.72).toFixed(2);
+        var bg = p.dark ? 'rgba(182, 245, 0, ' + alpha + ')' : 'rgba(152, 205, 0, ' + alpha + ')';
+        var fg = p.dark ? (absV > 0.42 ? '#090B08' : p.text) : '#0F140D';
+        return 'background:' + bg + ';color:' + fg + ';';
+      } else {
+        var alphaN = (0.14 + absV * 0.72).toFixed(2);
+        var bgN = p.dark ? 'rgba(255, 99, 71, ' + alphaN + ')' : 'rgba(238, 77, 45, ' + alphaN + ')';
+        var fgN = absV > 0.45 ? '#FFFFFF' : p.text;
+        return 'background:' + bgN + ';color:' + fgN + ';';
+      }
+    }
+
+    var html = '<div class="heatmap-grid"><div class="hm-corner"></div>';
+    labels.forEach(function (lbl) {
+      html += '<div class="hm-col-head">' + esc(lbl) + '</div>';
+    });
+
+    for (var i = 0; i < vals.length; i++) {
+      html += '<div class="hm-row-head">' + esc(labels[i]) + '</div>';
+      for (var j = 0; j < vals[i].length; j++) {
+        var v = vals[i][j];
+        html +=
+          '<div class="hm-cell" style="' + cellStyle(v) + '" ' +
+          'data-row="' + esc(fullLabels[i]) + '" data-col="' + esc(fullLabels[j]) + '" data-val="' + fmt(v, 3) + '">' +
+          fmt(v, 2) +
+          '</div>';
+      }
+    }
+    html += '</div>';
+    container.innerHTML = html;
+
+    container.querySelectorAll('.hm-cell').forEach(function (cell) {
+      cell.addEventListener('mouseenter', function () {
+        if (!info) return;
+        info.textContent =
+          cell.getAttribute('data-row') + ' × ' + cell.getAttribute('data-col') + ' : ρ = ' + cell.getAttribute('data-val');
+      });
+    });
+  }
+
+  function renderChiSquareCards() {
+    var wrap = document.getElementById('chiSquareCards');
+    if (!wrap) return;
+    wrap.innerHTML = DATA.eda.chiSquare.map(function (c) {
+      var pill = c.signifikan
+        ? '<span class="status-pill status-valid">Signifikan · p = ' + fmt(c.p, 4) + '</span>'
+        : '<span class="status-pill status-neutral">Tidak Signifikan · p = ' + fmt(c.p, 4) + '</span>';
+
+      var tableHtml =
+        '<div class="table-wrap mt-8"><table class="data-table"><thead><tr><th>Kategori</th>' +
+        c.cols.map(function (col) { return '<th class="num">' + esc(col) + '</th>'; }).join('') +
+        '</tr></thead><tbody>' +
+        c.rows.map(function (rName, rIdx) {
+          return (
+            '<tr><td>' + esc(rName) + '</td>' +
+            c.matrix[rIdx].map(function (val) { return '<td class="num">' + val + '</td>'; }).join('') +
+            '</tr>'
+          );
+        }).join('') +
+        '</tbody></table></div>';
+
+      return (
+        '<div class="chi-card">' +
+        '<div class="chi-head"><span class="chi-title">' + esc(c.variable) + '</span>' + pill + '</div>' +
+        '<div style="font-family: var(--font-mono); font-size:0.86rem; color: var(--text-secondary);">χ² = ' + fmt(c.chi2, 2) + ' (5.000 permutasi)</div>' +
+        tableHtml +
+        '<div style="font-size:0.85rem; color: var(--text-secondary); margin-top:8px;">' + esc(c.note) + '</div>' +
+        '</div>'
+      );
+    }).join('');
+  }
+
+  function renderValidityTable() {
+    var vr = DATA.eda.validityReliability;
+    var table = document.getElementById('tableValidity');
+    if (table) {
+      table.innerHTML =
+        '<thead><tr>' +
+        '<th>Item</th><th class="num">r Pearson</th><th class="num">p-val</th><th class="num">ρ Spearman</th><th class="num">α jika dihapus</th><th>Status</th>' +
+        '</tr></thead>' +
+        '<tbody>' +
+        vr.items.map(function (it) {
+          var badge = it.valid
+            ? '<span class="status-pill status-valid">Valid</span>'
+            : '<span class="status-pill status-invalid">Tidak valid</span>';
+          return (
+            '<tr>' +
+            '<td><code>' + esc(it.item) + '</code></td>' +
+            '<td class="num">' + fmt(it.r_pearson, 3) + '</td>' +
+            '<td class="num">' + fmt(it.p, 3) + '</td>' +
+            '<td class="num">' + fmt(it.rho_spearman, 3) + '</td>' +
+            '<td class="num">' + fmt(it.alpha_if_deleted, 3) + '</td>' +
+            '<td>' + badge + '</td>' +
+            '</tr>'
+          );
+        }).join('') +
+        '</tbody>';
+    }
+
+    var strip = document.getElementById('reliab2ItemStrip');
+    if (strip) {
+      strip.innerHTML = vr.construct2Item.map(function (c) {
+        return (
+          '<div class="strip-box">' +
+          '<strong>Konstruk 2-Item: <code>' + esc(c.konstruk) + '</code></strong><br/>' +
+          '<span style="color:var(--text-secondary);">' + esc(c.items) + '</span><br/>' +
+          '<span style="font-family:var(--font-mono);">r = ' + fmt(c.r, 3) + ' · ρ = ' + fmt(c.rho, 3) + ' · Spearman-Brown = <strong>' + fmt(c.spearman_brown, 3) + '</strong></span>' +
+          '</div>'
+        );
+      }).join('');
+    }
+  }
+
+  /* =========================================================
+     BAGIAN 2: HASIL TEKNIK SAMPLING
+     ========================================================= */
+  function renderBagian2() {
+    var s = DATA.sampling;
+
+    renderSpotlightCard('samplingSpotlightCard', {
+      tag: 'Keterwakilan Jurusan',
+      orangeBadge: '-54,7% TVD',
+      value: '0,063',
+      unit: 'TVD Stratified vs 0,139 SRS',
+      desc: 'Proportional Stratified Random Sampling menjaga komposisi 6 strata secara konsisten pada seluruh 5.000 replikasi (m = 20).',
+      chips: ['m = 20 Sampel', 'R = 5.000 Replikasi', '6 Strata Jurusan']
+    });
+
+    renderDividedStrip('samplingDividedKpi', [
+      { label: 'Desain Evaluasi', value: 'PSRS', sub: 'vs Simple Random (SRS)', note: 'N = 39 mahasiswa PENS', orange: false },
+      { label: 'Bias Berbobot W_h', value: '≈ 0', sub: '-0,0047 s.d. +0,0053', note: 'Atasi bias batas min n_h = 1', orange: false },
+      { label: 'DEFF (m = 20)', value: '0,976–1,30', sub: 'c_fungsional: 0,976', note: 'Reduksi var +2,43% di fungsional', orange: true },
+      { label: 'Rentang Sensitivitas', value: '15–30', sub: 'm ∈ {15, 20, 25, 30}', note: 'TVD Strat terendah 0,028 (m=25)', orange: false }
+    ]);
+
+    renderStrataSection(s.strata);
+    renderTvdHistChart(s.tvd);
+    renderSamplingVarChart(s.comparison);
+    renderSamplingSensSection(s.sensitivity);
+    renderSamplingFullTable(s.comparison);
+  }
+
+  function renderStrataSection(strata) {
+    var p = getPalette();
+    upsertChart('chartStrataAlloc', {
+      type: 'bar',
+      data: {
+        labels: strata.map(function (x) { return x.strata; }),
+        datasets: [
+          { label: 'Populasi (N_h)', data: strata.map(function (x) { return x.N_h; }), backgroundColor: p.tiktok, borderRadius: 999 },
+          { label: 'Alokasi Sampel (n_h, m=20)', data: strata.map(function (x) { return x.n_h; }), backgroundColor: p.tokped, borderRadius: 999 }
+        ]
+      },
+      options: {
+        indexAxis: 'y',
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } } },
+        scales: {
+          x: { beginAtZero: true, grid: { color: p.grid }, ticks: { precision: 0 } },
+          y: { grid: { display: false }, ticks: { color: p.text, font: { size: 12 } } }
+        }
+      }
+    });
+
+    var table = document.getElementById('tableStrata');
+    if (table) {
+      table.innerHTML =
+        '<thead><tr><th>Strata Jurusan</th><th class="num">N_h</th><th class="num">W_h</th><th class="num">n_h (m=20)</th></tr></thead>' +
+        '<tbody>' +
+        strata.map(function (x) {
+          return (
+            '<tr><td>' + esc(x.strata) + '</td><td class="num">' + x.N_h + '</td><td class="num">' + fmt(x.W_h, 3) + '</td><td class="num"><strong>' + x.n_h + '</strong></td></tr>'
+          );
+        }).join('') +
+        '</tbody>';
+    }
+  }
+
+  function renderTvdHistChart(tvd) {
+    var p = getPalette();
+    var labels = tvd.srs.map(function (_, i) {
+      return fmt(tvd.edges[i], 2) + '–' + fmt(tvd.edges[i + 1], 2);
+    });
+    upsertChart('chartTvdHist', {
+      type: 'bar',
+      data: {
+        labels: labels,
+        datasets: [
+          { label: 'SRS (mean=0,139)', data: tvd.srs, backgroundColor: p.shopee, borderRadius: 6 },
+          { label: 'Stratified / PSRS (mean=0,063)', data: tvd.strat, backgroundColor: p.tokped, borderRadius: 6 }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } } },
+        scales: {
+          x: { grid: { display: false }, ticks: { color: p.textSub, maxRotation: 45, font: { size: 11 } }, title: { display: true, text: 'Total Variation Distance (TVD)' } },
+          y: { beginAtZero: true, grid: { color: p.grid }, title: { display: true, text: 'Frekuensi Replikasi' } }
+        }
+      }
+    });
+  }
+
+  function renderSamplingVarChart(rows) {
+    var p = getPalette();
+    upsertChart('chartSamplingVar', {
+      type: 'bar',
+      data: {
+        labels: rows.map(function (r) { return r.outcome; }),
+        datasets: [
+          { label: 'Var SRS', data: rows.map(function (r) { return r.var_SRS; }), backgroundColor: p.tiktok, borderRadius: 6 },
+          { label: 'Var PSRS Berbobot (W_h)', data: rows.map(function (r) { return r.var_PSRS_weighted; }), backgroundColor: p.shopee, borderRadius: 6 },
+          { label: 'Var PSRS Tak Berbobot', data: rows.map(function (r) { return r.var_PSRS_unweighted; }), backgroundColor: p.tokped, borderRadius: 6 }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } } },
+        scales: {
+          x: { grid: { display: false }, ticks: { color: p.text, font: { size: 11.5 } } },
+          y: { beginAtZero: true, grid: { color: p.grid }, title: { display: true, text: 'Variansi Estimator' } }
+        }
+      }
+    });
+  }
+
+  function renderSamplingSensSection(sens) {
+    var p = getPalette();
+    upsertChart('chartSamplingSens', {
+      type: 'line',
+      data: {
+        labels: sens.map(function (x) { return 'm = ' + x.m; }),
+        datasets: [
+          { label: 'DEFF Rata-rata', data: sens.map(function (x) { return x.DEFF_rata2; }), borderColor: p.shopee, backgroundColor: p.shopee, tension: 0.25, pointRadius: 5, yAxisID: 'y' },
+          { label: 'TVD SRS', data: sens.map(function (x) { return x.TVD_SRS; }), borderColor: p.tiktok, backgroundColor: p.tiktok, borderDash: [5, 4], tension: 0.25, pointRadius: 4, yAxisID: 'y1' },
+          { label: 'TVD Stratified', data: sens.map(function (x) { return x.TVD_strat; }), borderColor: p.tokped, backgroundColor: p.tokped, tension: 0.25, pointRadius: 5, yAxisID: 'y1' }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11.5 } } } },
+        scales: {
+          x: { grid: { display: false } },
+          y: { position: 'left', grid: { color: p.grid }, title: { display: true, text: 'DEFF' }, min: 0.8, max: 1.3 },
+          y1: { position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: 'TVD' }, min: 0, max: 0.22 }
+        }
+      }
+    });
+
+    var table = document.getElementById('tableSamplingSens');
+    if (table) {
+      table.innerHTML =
+        '<thead><tr><th>m</th><th class="num">DEFF Mean</th><th class="num">Min–Max</th><th class="num">TVD SRS</th><th class="num">TVD Strat</th></tr></thead>' +
+        '<tbody>' +
+        sens.map(function (r) {
+          return (
+            '<tr><td><strong>' + r.m + '</strong></td><td class="num">' + fmt(r.DEFF_rata2, 3) + '</td><td class="num">' + fmt(r.DEFF_min, 3) + '–' + fmt(r.DEFF_max, 3) + '</td><td class="num">' + fmt(r.TVD_SRS, 3) + '</td><td class="num"><strong style="color:var(--accent-tokped);">' + fmt(r.TVD_strat, 3) + '</strong></td></tr>'
+          );
+        }).join('') +
+        '</tbody>';
+    }
+  }
+
+  function renderSamplingFullTable(rows) {
+    var table = document.getElementById('tableSamplingFull');
+    if (!table) return;
+    table.innerHTML =
+      '<thead><tr>' +
+      '<th>Outcome</th><th class="num">Var SRS</th><th class="num">Var PSRS (W_h)</th><th class="num">Var PSRS (Unw)</th>' +
+      '<th class="num">Bias (W_h)</th><th class="num">Bias (Unw)</th><th class="num">DEFF (W_h)</th><th class="num">Reduksi Var %</th>' +
+      '</tr></thead><tbody>' +
+      rows.map(function (r) {
+        var pillCls = r.reduksi_var_pct > 0 ? 'status-valid' : 'status-neutral';
+        return (
+          '<tr>' +
+          '<td><code>' + esc(r.outcome) + '</code></td>' +
+          '<td class="num">' + fmt(r.var_SRS, 4) + '</td>' +
+          '<td class="num">' + fmt(r.var_PSRS_weighted, 4) + '</td>' +
+          '<td class="num">' + fmt(r.var_PSRS_unweighted, 4) + '</td>' +
+          '<td class="num">' + fmt(r.bias_PSRS_weighted, 4) + '</td>' +
+          '<td class="num">' + fmt(r.bias_PSRS_unweighted, 4) + '</td>' +
+          '<td class="num"><strong>' + fmt(r.DEFF_weighted, 4) + '</strong></td>' +
+          '<td class="num"><span class="status-pill ' + pillCls + '">' + fmt(r.reduksi_var_pct, 2) + '%</span></td>' +
+          '</tr>'
+        );
+      }).join('') +
+      '</tbody>';
+  }
+
+  /* =========================================================
+     BAGIAN 3: MODEL OLR
+     ========================================================= */
+  function renderBagian3() {
+    var o = DATA.olr;
+    var ms = o.modelSummary;
+
+    renderSpotlightCard('olrSpotlightCard', {
+      tag: 'Prediktor Signifikan',
+      orangeBadge: 'p = 0,017',
+      value: 'OR 0,324',
+      unit: 'c_fungsional (β = -1,127)',
+      desc: 'Mahasiswa yang lebih mementingkan kebutuhan fungsional cenderung berbelanja lebih jarang (CI 95%: [0,128; 0,820]).',
+      chips: ['c_promo OR=2,464 (p=0,088)', 'Converged: True']
+    });
+
+    renderDividedStrip('olrDividedKpi', [
+      { label: 'LR Chi-Square', value: fmt(ms.lrChi2, 2), sub: 'df = ' + ms.df + ' · p = ' + fmt(ms.lrPvalue, 4), note: 'Mendekati signifikan (α=0,10)', orange: false },
+      { label: 'McFadden Pseudo-R²', value: fmt(ms.mcFaddenR2, 3), sub: 'LL = ' + fmt(ms.ll, 2), note: 'Null LL = ' + fmt(ms.llNull, 2), orange: false },
+      { label: 'AIC / BIC Model', value: fmt(ms.aic, 1), sub: 'BIC = ' + fmt(ms.bic, 2), note: '7 prediktor konstruk standar', orange: false },
+      { label: 'Cek Asumsi VIF', value: '1,10–1,79', sub: '100% Bebas Multikolinearitas', note: 'Brant 1-df: p = 0,083–0,980', orange: true }
+    ]);
+
+    renderOlrForestPlot(o.coefficients);
+    renderOlrCoefTable(o.coefficients, ms);
+    renderOlrSpearmanTables(o.spearmanConstructs, o.spearmanControls);
+    renderOlrAssumptions(o.brant, o.vif);
+    renderOlrSensitivity(o.sensitivity);
+  }
+
+  function renderOlrForestPlot(coefs) {
+    var container = document.getElementById('olrForestPlot');
+    var info = document.getElementById('forestHoverInfo');
+    if (!container) return;
+
+    var p = getPalette();
+    var sorted = coefs.slice().sort(function (a, b) { return a.OR - b.OR; });
+
+    var W = 620;
+    var rowH = 38;
+    var padTop = 24;
+    var padBot = 36;
+    var padLeft = 128;
+    var padRight = 152;
+    var H = padTop + sorted.length * rowH + padBot;
+
+    var minLog = Math.log10(0.08);
+    var maxLog = Math.log10(12);
+    function xScale(val) {
+      var clamped = Math.max(0.08, Math.min(12, val));
+      var t = (Math.log10(clamped) - minLog) / (maxLog - minLog);
+      return padLeft + t * (W - padLeft - padRight);
+    }
+
+    var ticks = [0.1, 0.25, 0.5, 1, 2, 4, 8];
+    var xOne = xScale(1);
+
+    var svg = '<svg class="forest-svg" viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">';
+
+    ticks.forEach(function (tk) {
+      var tx = xScale(tk);
+      svg += '<line x1="' + tx + '" y1="' + padTop + '" x2="' + tx + '" y2="' + (H - padBot) + '" stroke="' + p.grid + '" stroke-width="1"/>';
+      svg += '<text x="' + tx + '" y="' + (H - 12) + '" text-anchor="middle" fill="' + p.textSub + '" font-family="JetBrains Mono, monospace" font-size="11.5">' + tk + '</text>';
+    });
+
+    svg += '<line x1="' + xOne + '" y1="' + (padTop - 4) + '" x2="' + xOne + '" y2="' + (H - padBot) + '" stroke="' + p.tiktok + '" stroke-dasharray="4 4" stroke-width="1.5"/>';
+
+    sorted.forEach(function (row, idx) {
+      var cy = padTop + idx * rowH + rowH / 2;
+      var xLow = xScale(row.CI95_low);
+      var xHigh = xScale(row.CI95_high);
+      var xOr = xScale(row.OR);
+      var color = row.signif ? p.shopee : p.tokped;
+
+      svg += '<g class="forest-row" data-label="' + esc(row.konstruk) + '" data-meta="β=' + fmt(row.koef_beta, 3) + ' · OR=' + fmt(row.OR, 3) + ' [' + fmt(row.CI95_low, 3) + '; ' + fmt(row.CI95_high, 3) + '] · p=' + fmt(row.p_value, 3) + '" style="cursor:pointer;">';
+      svg += '<rect x="0" y="' + (cy - rowH / 2) + '" width="' + W + '" height="' + rowH + '" fill="transparent"/>';
+      svg += '<text x="' + (padLeft - 12) + '" y="' + (cy + 4) + '" text-anchor="end" fill="' + p.text + '" font-family="JetBrains Mono, monospace" font-size="12" font-weight="' + (row.signif ? '700' : '500') + '">' + esc(row.konstruk) + '</text>';
+      svg += '<line x1="' + xLow + '" y1="' + cy + '" x2="' + xHigh + '" y2="' + cy + '" stroke="' + color + '" stroke-width="2.4"/>';
+      svg += '<line x1="' + xLow + '" y1="' + (cy - 5) + '" x2="' + xLow + '" y2="' + (cy + 5) + '" stroke="' + color + '" stroke-width="2.2"/>';
+      svg += '<line x1="' + xHigh + '" y1="' + (cy - 5) + '" x2="' + xHigh + '" y2="' + (cy + 5) + '" stroke="' + color + '" stroke-width="2.2"/>';
+      svg += '<circle cx="' + xOr + '" cy="' + cy + '" r="' + (row.signif ? 6.5 : 5.5) + '" fill="' + color + '" stroke="' + p.surface + '" stroke-width="1.5"/>';
+      svg += '<text x="' + (W - padRight + 10) + '" y="' + (cy + 4) + '" fill="' + (row.signif ? p.shopee : p.textSub) + '" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="' + (row.signif ? '700' : '500') + '">OR=' + fmt(row.OR, 2) + ' (p=' + fmt(row.p_value, 3) + ')</text>';
+      svg += '</g>';
+    });
+
+    svg += '</svg>';
+    container.innerHTML = svg;
+
+    container.querySelectorAll('.forest-row').forEach(function (g) {
+      g.addEventListener('mouseenter', function () {
+        if (info) info.textContent = g.getAttribute('data-label') + ': ' + g.getAttribute('data-meta');
+      });
+    });
+  }
+
+  function renderOlrCoefTable(coefs, ms) {
+    var table = document.getElementById('tableOlrCoef');
+    if (table) {
+      table.innerHTML =
+        '<thead><tr><th>Konstruk</th><th class="num">β</th><th class="num">SE</th><th class="num">z</th><th class="num">p-val</th><th class="num">OR [95% CI]</th><th>Sig</th></tr></thead>' +
+        '<tbody>' +
+        coefs.map(function (c) {
+          var badge = c.signif
+            ? '<span class="status-pill status-invalid">p &lt; 0,05</span>'
+            : '<span class="status-pill status-neutral">NS</span>';
+          return (
+            '<tr>' +
+            '<td><code>' + esc(c.konstruk) + '</code></td>' +
+            '<td class="num">' + fmt(c.koef_beta, 3) + '</td>' +
+            '<td class="num">' + fmt(c.SE, 3) + '</td>' +
+            '<td class="num">' + fmt(c.z, 3) + '</td>' +
+            '<td class="num"><strong>' + fmt(c.p_value, 3) + '</strong></td>' +
+            '<td class="num">' + fmt(c.OR, 3) + ' [' + fmt(c.CI95_low, 2) + '; ' + fmt(c.CI95_high, 2) + ']</td>' +
+            '<td>' + badge + '</td>' +
+            '</tr>'
+          );
+        }).join('') +
+        '</tbody>';
+    }
+
+    var strip = document.getElementById('olrFitStrip');
+    if (strip) {
+      strip.innerHTML =
+        '<div class="fit-chip"><div class="fit-chip-label">Log-Likelihood</div><div class="fit-chip-val">' + fmt(ms.ll, 3) + ' <span style="font-weight:400;color:var(--text-muted)">(Null ' + fmt(ms.llNull, 3) + ')</span></div></div>' +
+        '<div class="fit-chip"><div class="fit-chip-label">LR χ² (df=' + ms.df + ')</div><div class="fit-chip-val">' + fmt(ms.lrChi2, 3) + ' (p=' + fmt(ms.lrPvalue, 4) + ')</div></div>' +
+        '<div class="fit-chip"><div class="fit-chip-label">AIC / BIC</div><div class="fit-chip-val">' + fmt(ms.aic, 2) + ' / ' + fmt(ms.bic, 2) + '</div></div>';
+    }
+  }
+
+  function renderOlrSpearmanTables(constructs, controls) {
+    var t1 = document.getElementById('tableOlrSpearman');
+    if (t1) {
+      t1.innerHTML =
+        '<thead><tr><th>Konstruk</th><th class="num">ρ</th><th class="num">p_raw</th><th class="num">p_Holm</th><th>Sig Raw</th></tr></thead>' +
+        '<tbody>' +
+        constructs.map(function (c) {
+          var badge = c.signif_raw
+            ? '<span class="status-pill status-valid">Ya</span>'
+            : '<span class="status-pill status-neutral">Tidak</span>';
+          return (
+            '<tr><td><code>' + esc(c.konstruk) + '</code></td><td class="num">' + fmt(c.rho, 4) + '</td><td class="num">' + fmt(c.p_raw, 4) + '</td><td class="num">' + fmt(c.p_holm, 4) + '</td><td>' + badge + '</td></tr>'
+          );
+        }).join('') +
+        '</tbody>';
+    }
+
+    var t2 = document.getElementById('tableOlrControls');
+    if (t2) {
+      t2.innerHTML =
+        '<thead><tr><th>Variabel Kontrol</th><th class="num">ρ Spearman</th><th class="num">p_raw</th></tr></thead>' +
+        '<tbody>' +
+        controls.map(function (c) {
+          return '<tr><td><code>' + esc(c.variabel) + '</code> <span style="color:var(--text-muted);font-size:0.8rem;">(' + esc(c.label) + ')</span></td><td class="num"><strong>' + fmt(c.rho, 4) + '</strong></td><td class="num">' + fmt(c.p_raw, 4) + '</td></tr>';
+        }).join('') +
+        '</tbody>';
+    }
+  }
+
+  function renderOlrAssumptions(brant, vif) {
+    var note = document.getElementById('brantFullNote');
+    if (note) {
+      note.innerHTML = '<strong>Brant Penuh (7 Prediktor):</strong> eigenvalue min = <code>' + fmt(brant.fullEigMin, 4) + '</code>. ' + esc(brant.fullNote);
+    }
+
+    var tBrant = document.getElementById('tableBrant');
+    if (tBrant) {
+      tBrant.innerHTML =
+        '<thead><tr><th>Konstruk</th><th class="num">β (y≥1)</th><th class="num">β (y≥2)</th><th class="num">χ² Brant</th><th class="num">p Parallel</th><th>Status</th></tr></thead>' +
+        '<tbody>' +
+        brant.perPredictor.map(function (r) {
+          return (
+            '<tr>' +
+            '<td><code>' + esc(r.konstruk) + '</code></td>' +
+            '<td class="num">' + fmt(r.beta_y1, 3) + '</td>' +
+            '<td class="num">' + fmt(r.beta_y2, 3) + '</td>' +
+            '<td class="num">' + fmt(r.chi2, 3) + '</td>' +
+            '<td class="num">' + fmt(r.p_parallel, 3) + '</td>' +
+            '<td><span class="status-pill status-valid">Terpenuhi</span></td>' +
+            '</tr>'
+          );
+        }).join('') +
+        '</tbody>';
+    }
+
+    var p = getPalette();
+    upsertChart('chartVif', {
+      type: 'bar',
+      data: {
+        labels: vif.map(function (v) { return v.konstruk; }),
+        datasets: [{
+          label: 'VIF (< 5 bebas multikolinearitas)',
+          data: vif.map(function (v) { return v.VIF; }),
+          backgroundColor: p.tokped,
+          borderRadius: 999,
+          maxBarThickness: 28
+        }]
+      },
+      options: {
+        indexAxis: 'y',
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { beginAtZero: true, suggestedMax: 2.5, grid: { color: p.grid } },
+          y: { grid: { display: false }, ticks: { color: p.text, font: { family: 'JetBrains Mono, monospace', size: 12 } } }
+        }
+      }
+    });
+
+    var tVif = document.getElementById('tableVif');
+    if (tVif) {
+      tVif.innerHTML =
+        '<thead><tr><th>Konstruk</th><th class="num">VIF</th><th class="num">Tolerance</th><th>Status</th></tr></thead>' +
+        '<tbody>' +
+        vif.map(function (v) {
+          return '<tr><td><code>' + esc(v.konstruk) + '</code></td><td class="num">' + fmt(v.VIF, 3) + '</td><td class="num">' + fmt(v.tolerance, 3) + '</td><td><span class="status-pill status-valid">Bebas (&lt; 5)</span></td></tr>';
+        }).join('') +
+        '</tbody>';
+    }
+  }
+
+  function renderOlrSensitivity(sens) {
+    var cards = document.getElementById('olrSensCards');
+    if (cards) {
+      cards.innerHTML = sens.models.map(function (m) {
+        return (
+          '<div class="sens-card">' +
+          '<h3>' + esc(m.name) + '</h3>' +
+          '<div class="sens-metrics">LR χ² = ' + fmt(m.lrChi2, 2) + ' (df=' + m.df + ', p=' + fmt(m.p, 4) + ') · R² = ' + fmt(m.mcFaddenR2, 3) + '</div>' +
+          '<div class="sens-note">' + esc(m.note) + '</div>' +
+          '</div>'
+        );
+      }).join('');
+    }
+
+    var table = document.getElementById('tableOlrSensitivity');
+    if (table) {
+      table.innerHTML =
+        '<thead><tr>' +
+        '<th>Konstruk</th><th class="num">OR Utama</th><th class="num">p Utama</th>' +
+        '<th class="num">OR + Gender</th><th class="num">p + Gender</th>' +
+        '<th class="num">OR 4-Kat Asli</th><th class="num">p 4-Kat Asli</th>' +
+        '</tr></thead><tbody>' +
+        sens.table.map(function (r) {
+          return (
+            '<tr>' +
+            '<td><code>' + esc(r.konstruk) + '</code></td>' +
+            '<td class="num">' + fmt(r.OR_utama, 3) + '</td>' +
+            '<td class="num">' + (r.p_utama < 0.05 ? '<strong style="color:var(--accent-shopee)">' + fmt(r.p_utama, 3) + '</strong>' : fmt(r.p_utama, 3)) + '</td>' +
+            '<td class="num">' + fmt(r.OR_ctrl_gender, 3) + '</td>' +
+            '<td class="num">' + (r.p_ctrl_gender < 0.05 ? '<strong style="color:var(--accent-shopee)">' + fmt(r.p_ctrl_gender, 3) + '</strong>' : fmt(r.p_ctrl_gender, 3)) + '</td>' +
+            '<td class="num">' + fmt(r.OR_4kat_asli, 3) + '</td>' +
+            '<td class="num">' + (r.p_4kat_asli < 0.05 ? '<strong style="color:var(--accent-shopee)">' + fmt(r.p_4kat_asli, 3) + '</strong>' : fmt(r.p_4kat_asli, 3)) + '</td>' +
+            '</tr>'
+          );
+        }).join('') +
+        '</tbody>';
+    }
+  }
+
+  /* =========================================================
+     BAGIAN 4: HASIL CLUSTERING
+     ========================================================= */
+  function renderBagian4() {
+    var cl = DATA.clustering;
+
+    renderSpotlightCard('clusterSpotlightCard', {
+      tag: 'Model Klaster Terpilih',
+      orangeBadge: 'k = 2 Segmen',
+      value: '25 vs 14',
+      unit: 'K-Means (64,1% vs 35,9%)',
+      desc: 'Klaster 2 (High-Consideration) mencetak skor persepsi lebih tinggi di seluruh konstruk dibanding Klaster 1 (Moderat).',
+      chips: ['Silhouette 0,228', 'DBI 1,646', 'CH 11,800']
+    });
+
+    renderDividedStrip('clusterDividedKpi', [
+      { label: 'Silhouette Score', value: '0,228', sub: 'Melampaui p95 acak (0,217)', note: 'Struktur klaster tergolong lemah', orange: false },
+      { label: 'Davies-Bouldin', value: '1,646', sub: 'Calinski-Harabasz: 11,80', note: 'CH tertinggi dari k = 2..5', orange: false },
+      { label: 'Bootstrap ARI (200×)', value: '0,577', sub: 'Interval p5–p95: [0,11–1,00]', note: 'ARI KMeans vs Hier (k=2): 0,396', orange: false },
+      { label: 'Variansi PCA 2D', value: '50,9%', sub: 'PC1 33,9% · PC2 17,0%', note: '39 responden terpetakan', orange: true }
+    ]);
+
+    renderClusterMetricCharts(cl.evalMetrics);
+    renderClusterEvalTable(cl.evalMetrics, cl.ariAgreement);
+    renderPcaScatterChart();
+    renderClusterProfileRadar();
+    renderClusterProfileTable(cl.profile);
+    renderNullBaselineSection(cl.nullBaseline);
+    renderBootAriAndCrosstabs(cl.bootstrapStability, cl.crosstabs);
+  }
+
+  function renderClusterMetricCharts(evalMetrics) {
+    var p = getPalette();
+    var ks = [2, 3, 4, 5];
+    var km = evalMetrics.filter(function (x) { return x.metode === 'KMeans'; });
+    var hr = evalMetrics.filter(function (x) { return x.metode === 'Hierarchical'; });
+
+    function makeLine(canvasId, key) {
+      upsertChart(canvasId, {
+        type: 'line',
+        data: {
+          labels: ks.map(function (k) { return 'k=' + k; }),
+          datasets: [
+            { label: 'K-Means', data: km.map(function (x) { return x[key]; }), borderColor: p.shopee, backgroundColor: p.shopee, tension: 0.25, pointRadius: 5 },
+            { label: 'Hierarchical', data: hr.map(function (x) { return x[key]; }), borderColor: p.tokped, backgroundColor: p.tokped, tension: 0.25, pointRadius: 5 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom', labels: { boxWidth: 11, font: { size: 11.5 } } } },
+          scales: {
+            x: { grid: { display: false } },
+            y: { grid: { color: p.grid } }
+          }
+        }
+      });
+    }
+
+    makeLine('chartClustSil', 'silhouette');
+    makeLine('chartClustDbi', 'DBI');
+    makeLine('chartClustCh', 'CH');
+  }
+
+  function renderClusterEvalTable(evalMetrics, ariList) {
+    var ariMap = {};
+    ariList.forEach(function (a) { ariMap[a.k] = a.ari; });
+    var table = document.getElementById('tableClusterEval');
+    if (!table) return;
+
+    table.innerHTML =
+      '<thead><tr><th>Metode</th><th class="num">k</th><th class="num">Silhouette</th><th class="num">DBI</th><th class="num">CH</th><th>Ukuran Klaster</th><th class="num">Min</th><th class="num">ARI (KM vs Hier)</th></tr></thead>' +
+      '<tbody>' +
+      evalMetrics.map(function (r) {
+        var selected = r.metode === 'KMeans' && r.k === 2;
+        return (
+          '<tr' + (selected ? ' style="background: var(--accent-tokped-soft);"' : '') + '>' +
+          '<td><strong>' + esc(r.metode) + '</strong>' + (selected ? ' <span class="status-pill status-valid">Terpilih</span>' : '') + '</td>' +
+          '<td class="num">' + r.k + '</td>' +
+          '<td class="num"><strong>' + fmt(r.silhouette, 3) + '</strong></td>' +
+          '<td class="num">' + fmt(r.DBI, 3) + '</td>' +
+          '<td class="num">' + fmt(r.CH, 3) + '</td>' +
+          '<td><code>' + esc(r.ukuran) + '</code></td>' +
+          '<td class="num">' + r.min_ukuran + '</td>' +
+          '<td class="num">' + fmt(ariMap[r.k], 3) + '</td>' +
+          '</tr>'
+        );
+      }).join('') +
+      '</tbody>';
+  }
+
+  function renderPcaScatterChart() {
+    var pca = DATA.clustering.pca;
+    var p = getPalette();
+    var f = state.pcaClusterFilter;
+
+    var k1Pts = pca.points.filter(function (pt) { return pt.klaster === 1; }).map(function (pt) {
+      return { x: pt.pc1, y: pt.pc2, raw: pt };
+    });
+    var k2Pts = pca.points.filter(function (pt) { return pt.klaster === 2; }).map(function (pt) {
+      return { x: pt.pc1, y: pt.pc2, raw: pt };
+    });
+
+    var datasets = [];
+    if (f === 'all' || f === '1') {
+      datasets.push({
+        label: 'Klaster 1 (Moderat, n=14)',
+        data: k1Pts,
+        backgroundColor: p.shopee,
+        borderColor: p.surface,
+        borderWidth: 1.5,
+        pointRadius: 7,
+        pointHoverRadius: 9
+      });
+    }
+    if (f === 'all' || f === '2') {
+      datasets.push({
+        label: 'Klaster 2 (High-Consideration, n=25)',
+        data: k2Pts,
+        backgroundColor: p.tokped,
+        borderColor: p.surface,
+        borderWidth: 1.5,
+        pointRadius: 7,
+        pointHoverRadius: 9
+      });
+    }
+
+    upsertChart('chartPcaScatter', {
+      type: 'scatter',
+      data: { datasets: datasets },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'bottom', labels: { boxWidth: 12 } },
+          tooltip: {
+            callbacks: {
+              label: function (ctx) {
+                var r = ctx.raw.raw;
+                return [
+                  'Responden #' + r.id + ' · Klaster ' + r.klaster,
+                  r.jurusan + ' (' + r.gender + ')',
+                  'Checkout: ' + r.frek_checkout + ' · ' + r.platform,
+                  'PC1: ' + fmt(r.pc1, 2) + ' · PC2: ' + fmt(r.pc2, 2)
+                ];
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            grid: { color: p.grid },
+            title: { display: true, text: 'PC1 (' + fmt(pca.explainedVariance[0] * 100, 1) + '% variansi)' }
+          },
+          y: {
+            grid: { color: p.grid },
+            title: { display: true, text: 'PC2 (' + fmt(pca.explainedVariance[1] * 100, 1) + '% variansi)' }
+          }
+        }
+      }
+    });
+
+    var note = document.getElementById('pcaLoadingsNote');
+    if (note) {
+      note.innerHTML =
+        '<strong>Kontributor PCA:</strong> <code>PC1</code> (33,9%) didorong oleh <code>c_perbandingan</code> (0,503), <code>c_risiko</code> (0,480), &amp; <code>c_kepercayaan</code> (0,426). ' +
+        '<code>PC2</code> (17,0%) membedakan <code>c_jaminan</code> (+0,610) vs <code>c_fungsional</code> (-0,566).';
+    }
+  }
+
+  function renderClusterProfileRadar() {
+    var prof = DATA.clustering.profile;
+    var p = getPalette();
+    var isMean = state.clusterProfileView === 'mean';
+    var k1Data = prof.map(function (r) { return isMean ? r.k1_mean : r.k1_median; });
+    var k2Data = prof.map(function (r) { return isMean ? r.k2_mean : r.k2_median; });
+
+    upsertChart('chartClusterRadar', {
+      type: 'radar',
+      data: {
+        labels: prof.map(function (r) { return r.label; }),
+        datasets: [
+          {
+            label: 'Klaster 1 (n=14)',
+            data: k1Data,
+            borderColor: p.shopee,
+            backgroundColor: p.shopeeSoft,
+            pointBackgroundColor: p.shopee,
+            borderWidth: 2.2
+          },
+          {
+            label: 'Klaster 2 (n=25)',
+            data: k2Data,
+            borderColor: p.tokped,
+            backgroundColor: p.limeSoft,
+            pointBackgroundColor: p.tokped,
+            borderWidth: 2.2
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } } },
+        scales: {
+          r: {
+            min: 0,
+            max: 5,
+            ticks: { stepSize: 1, backdropColor: 'transparent' },
+            grid: { color: p.grid },
+            angleLines: { color: p.grid },
+            pointLabels: { color: p.text, font: { size: 12.5, weight: '600' } }
+          }
+        }
+      }
+    });
+  }
+
+  function renderClusterProfileTable(prof) {
+    var table = document.getElementById('tableClusterProfile');
+    if (!table) return;
+    table.innerHTML =
+      '<thead><tr><th>Konstruk</th><th class="num">K1 Med</th><th class="num">K2 Med</th><th class="num">K1 Mean</th><th class="num">K2 Mean</th></tr></thead>' +
+      '<tbody>' +
+      prof.map(function (r) {
+        return (
+          '<tr>' +
+          '<td><code>' + esc(r.konstruk) + '</code></td>' +
+          '<td class="num">' + fmt(r.k1_median, 2) + '</td>' +
+          '<td class="num">' + fmt(r.k2_median, 2) + '</td>' +
+          '<td class="num">' + fmt(r.k1_mean, 2) + '</td>' +
+          '<td class="num"><strong>' + fmt(r.k2_mean, 2) + '</strong></td>' +
+          '</tr>'
+        );
+      }).join('') +
+      '</tbody>';
+  }
+
+  function renderNullBaselineSection(nb) {
+    var p = getPalette();
+    upsertChart('chartNullSil', {
+      type: 'bar',
+      data: {
+        labels: nb.map(function (r) { return 'k=' + r.k; }),
+        datasets: [
+          { label: 'Silhouette K-Means', data: nb.map(function (r) { return r.silhouette_KMeans; }), backgroundColor: p.tokped, borderRadius: 8 },
+          { label: 'Null p95 (Batas Acak)', data: nb.map(function (r) { return r.null_p95; }), backgroundColor: p.shopee, borderRadius: 8 },
+          { label: 'Null Mean', data: nb.map(function (r) { return r.null_mean; }), backgroundColor: p.tiktok, borderRadius: 8 }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 11, font: { size: 11.5 } } } },
+        scales: {
+          x: { grid: { display: false } },
+          y: { beginAtZero: true, max: 0.26, grid: { color: p.grid } }
+        }
+      }
+    });
+
+    var table = document.getElementById('tableNullSil');
+    if (table) {
+      table.innerHTML =
+        '<thead><tr><th class="num">k</th><th class="num">Sil K-Means</th><th class="num">Null Mean</th><th class="num">Null p95</th><th>&gt; p95?</th></tr></thead>' +
+        '<tbody>' +
+        nb.map(function (r) {
+          var badge = r.di_atas_p95
+            ? '<span class="status-pill status-valid">Ya</span>'
+            : '<span class="status-pill status-invalid">Tidak</span>';
+          return '<tr><td class="num">' + r.k + '</td><td class="num"><strong>' + fmt(r.silhouette_KMeans, 3) + '</strong></td><td class="num">' + fmt(r.null_mean, 3) + '</td><td class="num">' + fmt(r.null_p95, 3) + '</td><td>' + badge + '</td></tr>';
+        }).join('') +
+        '</tbody>';
+    }
+  }
+
+  function renderBootAriAndCrosstabs(boot, cross) {
+    var p = getPalette();
+    var ks = [2, 3, 4, 5];
+    var km = boot.filter(function (x) { return x.metode === 'KMeans'; });
+    var hr = boot.filter(function (x) { return x.metode === 'Hierarchical'; });
+
+    upsertChart('chartBootAri', {
+      type: 'bar',
+      data: {
+        labels: ks.map(function (k) { return 'k=' + k; }),
+        datasets: [
+          { label: 'K-Means ARI Rata-rata', data: km.map(function (x) { return x.ARI_rata2; }), backgroundColor: p.shopee, borderRadius: 8 },
+          { label: 'Hierarchical ARI Rata-rata', data: hr.map(function (x) { return x.ARI_rata2; }), backgroundColor: p.tokped, borderRadius: 8 }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'bottom', labels: { boxWidth: 11, font: { size: 11.5 } } },
+          tooltip: {
+            callbacks: {
+              afterLabel: function (ctx) {
+                var arr = ctx.datasetIndex === 0 ? km : hr;
+                var row = arr[ctx.dataIndex];
+                return 'p5–p95: [' + fmt(row.p5, 3) + ', ' + fmt(row.p95, 3) + ']';
+              }
+            }
+          }
+        },
+        scales: {
+          x: { grid: { display: false } },
+          y: { beginAtZero: true, max: 0.8, grid: { color: p.grid } }
+        }
+      }
+    });
+
+    var wrap = document.getElementById('clusterCrosstabWrap');
+    if (wrap) {
+      var yHtml =
+        '<div class="table-wrap"><table class="data-table">' +
+        '<thead><tr><th>Klaster</th><th class="num">y=0</th><th class="num">y=1</th><th class="num">y=2</th></tr></thead><tbody>' +
+        cross.byY.map(function (r) {
+          return (
+            '<tr><td><strong>Klaster ' + r.klaster + '</strong></td>' +
+            '<td class="num">' + r.y0 + ' (' + Math.round(r.pct_y0 * 100) + '%)</td>' +
+            '<td class="num">' + r.y1 + ' (' + Math.round(r.pct_y1 * 100) + '%)</td>' +
+            '<td class="num">' + r.y2 + ' (' + Math.round(r.pct_y2 * 100) + '%)</td></tr>'
+          );
+        }).join('') +
+        '</tbody></table></div>';
+
+      var gHtml =
+        '<div class="table-wrap"><table class="data-table">' +
+        '<thead><tr><th>Klaster</th><th class="num">Laki-laki</th><th class="num">Perempuan</th></tr></thead><tbody>' +
+        cross.byGender.map(function (r) {
+          return '<tr><td><strong>Klaster ' + r.klaster + '</strong></td><td class="num">' + r.laki + '</td><td class="num">' + r.perempuan + '</td></tr>';
+        }).join('') +
+        '</tbody></table></div>';
+
+      wrap.innerHTML = yHtml + gHtml;
+    }
+  }
+
+  /* =========================================================
+     EVENT BINDINGS & BOOTSTRAP
+     ========================================================= */
+  function bindEvents() {
+    document.querySelectorAll('.nav-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        switchTab(btn.getAttribute('data-tab'));
+      });
+    });
+
+    bindSegmented('gaugeToggle', function (btn) {
+      state.gaugeView = btn.getAttribute('data-view');
+      renderEdaGauges();
+    });
+
+    bindSegmented('overviewToggle', function (btn) {
+      state.overviewView = btn.getAttribute('data-view');
+      renderOverviewList();
+    });
+
+    bindSegmented('summaryToggle', function (btn) {
+      state.summaryView = btn.getAttribute('data-view');
+      renderSummaryContent();
+    });
+
+    var demoSelect = document.getElementById('demoSelect');
+    if (demoSelect) {
+      demoSelect.addEventListener('change', function () {
+        state.demoVar = demoSelect.value;
+        renderDemoView();
+      });
+    }
+
+    bindSegmented('multiSelectToggle', function (btn) {
+      state.multiView = btn.getAttribute('data-view');
+      renderMultiSelectChart();
+    });
+
+    bindSegmented('descToggle', function (btn) {
+      state.descView = btn.getAttribute('data-view');
+      renderDescriptiveTable();
+    });
+
+    bindSegmented('constructYToggle', function (btn) {
+      state.constructYView = btn.getAttribute('data-view');
+      renderConstructByYChart();
+    });
+
+    bindSegmented('olrAssumptionToggle', function (btn) {
+      state.olrAssumptionView = btn.getAttribute('data-view');
+      var brantP = document.getElementById('olrBrantPanel');
+      var vifP = document.getElementById('olrVifPanel');
+      if (brantP && vifP) {
+        var showBrant = state.olrAssumptionView === 'brant';
+        brantP.hidden = !showBrant;
+        vifP.hidden = showBrant;
+        if (!showBrant && charts.chartVif) charts.chartVif.resize();
+      }
+    });
+
+    bindSegmented('pcaFilterToggle', function (btn) {
+      state.pcaClusterFilter = btn.getAttribute('data-cluster');
+      renderPcaScatterChart();
+    });
+
+    bindSegmented('clusterProfileToggle', function (btn) {
+      state.clusterProfileView = btn.getAttribute('data-view');
+      renderClusterProfileRadar();
+    });
+  }
+
+  function startApp(payload) {
+    DATA = payload;
+    var titleEl = document.getElementById('heroTitle');
+    var subEl = document.getElementById('heroSubtitle');
+    if (titleEl && DATA.meta.title) {
+      titleEl.innerHTML = 'Faktor Keputusan Belanja E-Commerce <span class="hero-title-muted">Mahasiswa PENS</span>';
+    }
+    if (subEl && DATA.meta.subtitle) subEl.textContent = DATA.meta.subtitle;
+
+    if (typeof Chart !== 'undefined') {
+      var p = getPalette();
+      Chart.defaults.color = p.textSub;
+      Chart.defaults.font.family = "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif";
+      Chart.defaults.font.size = 13;
+    }
+
+    bindEvents();
+    renderTab('eda', true);
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    initTheme();
+    if (DATA) {
+      startApp(DATA);
+    } else if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run.withSuccessHandler(startApp).getDashboardData();
+    }
+  });
+})();
+</script>
